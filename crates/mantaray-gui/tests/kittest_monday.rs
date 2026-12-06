@@ -60,7 +60,9 @@ fn type_real_time(harness: &mut Harness<'_, App>, seconds: &str) {
 
 fn press_start(harness: &mut Harness<'_, App>) {
     harness.state_mut().apply_action(Action::Start);
-    harness.run();
+    // Steps, not `run`: a START the recording line never shows counting keeps
+    // the window redrawing, as it must, so `run` would never settle.
+    harness.run_steps(4);
 }
 
 fn started(log: &CommandLog) -> bool {

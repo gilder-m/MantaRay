@@ -210,6 +210,29 @@ pub fn not_believed(reason: &str) -> String {
     )
 }
 
+/// Half the width of the region Mark Peak and Peak Info draw about a peak of
+/// the given FWHM, in channels.
+///
+/// Peak Info takes its background from the `background_points` channels at
+/// each end of the region, so the peak itself (1.5 FWHM each side, rounded
+/// out to whole channels and never fewer than two) must lie between them,
+/// and the background channels outside it. A narrower region put the ends on
+/// the peak: a pulser line 1.2 channels wide measured a negative net area.
+///
+/// Two cases this does not cover. The callers clip the region at channel 0
+/// and at the last channel rather than shift it, so a peak within
+/// `background_points` channels of either end still has itself in the
+/// background channels. And the region is centred where it is put (Mark Peak
+/// centres it on the marker), so a marker two or more channels off a narrow
+/// peak's centre puts the peak in the background channels at one end.
+fn peak_half_width(fwhm: f64, settings: &CalculationSettings) -> f64 {
+    let background_points = settings.background_points.clamp(
+        CalculationSettings::MIN_BACKGROUND_POINTS,
+        CalculationSettings::MAX_BACKGROUND_POINTS,
+    );
+    (1.5 * fwhm).ceil().max(2.0) + background_points as f64
+}
+
 /// The status line after a spectrum save: what it changed to fit the format
 /// (a `?` for a character MAESTRO's text cannot hold, a cut description)
 /// comes with it, so it is not found out later in MAESTRO.
@@ -2666,11 +2689,9 @@ impl App {
                         .map(|(_, peak)| (peak.centroid, peak.width))
                         .unwrap_or((marker as f64, 8.0)),
                 };
-                // Never narrower than the background channels need, or the
-                // figures cannot be computed at all.
-                let width = (fwhm * 1.5).max(settings.background_points as f64 + 2.0);
-                let low = (centre - width).max(0.0) as usize;
-                let high = ((centre + width) as usize).min(spectrum.len().saturating_sub(1));
+                let half = peak_half_width(fwhm, &settings);
+                let low = (centre - half).max(0.0) as usize;
+                let high = ((centre + half) as usize).min(spectrum.len().saturating_sub(1));
                 (high > low).then(|| Roi::new(low, high))
             });
         let Some(region) = region else {
@@ -2728,7 +2749,7 @@ impl App {
         let width = Self::spectrum_of(&self.windows, &self.detectors, index)
             .and_then(|spectrum| spectrum.fwhm_at(marker as f64))
             .unwrap_or(8.0);
-        let half = (1.5 * width).max((settings.background_points * 2 + 1) as f64 / 2.0);
+        let half = peak_half_width(width, &settings);
         self.push_undo("Mark Peak");
         if let Some(spectrum) = self.active_spectrum_mut() {
             let low = (marker as f64 - half).max(0.0) as usize;
@@ -4787,12 +4808,18 @@ impl App {
         // mirror changes, which is at the 0.5 s poll - ten frames a second
         // against that were four identical redraws for every real one, which
         // is heat and battery on a small machine for nothing.
+        //
+        // A START no reading has shown yet counts as counting: the instrument
+        // flag only flips on a poll, and polls only run on frames.
         let stepping = self.job.is_some()
             || self
                 .detectors
                 .iter()
                 .any(|detector| detector.optimizing() || detector.pole_zeroing());
-        let counting = self.detectors.iter().any(|detector| detector.is_active());
+        let counting = self
+            .detectors
+            .iter()
+            .any(|detector| detector.is_active() || detector.start_pending());
         if stepping {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else if counting {
