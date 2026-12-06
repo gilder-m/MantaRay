@@ -2567,15 +2567,20 @@ fn mcb_properties(app: &mut App, ctx: &egui::Context, actions: &mut Vec<Action>)
                     egui::Grid::new("amp").num_columns(2).show(ui, |ui| {
                         let label = ui.label("Coarse gain").id;
                         let mirror = properties.amplifier.coarse_gain;
-                        let field = pending_field(
-                            ui,
-                            label,
-                            &mut app.dialogs.coarse_edit,
-                            number,
-                            mirror,
-                            AmplifierSettings::COARSE_GAIN_MIN..=AmplifierSettings::COARSE_GAIN_MAX,
-                            AmplifierSettings::check_coarse_gain,
-                        );
+                        let field = ui
+                            .add_enabled_ui(identity.capabilities.coarse_gain, |ui| {
+                                pending_field(
+                                    ui,
+                                    label,
+                                    &mut app.dialogs.coarse_edit,
+                                    number,
+                                    mirror,
+                                    AmplifierSettings::COARSE_GAIN_MIN
+                                        ..=AmplifierSettings::COARSE_GAIN_MAX,
+                                    AmplifierSettings::check_coarse_gain,
+                                )
+                            })
+                            .inner;
                         let applying = field.apply;
                         coarse = Some(field);
                         if let Some(gain) = applying {
@@ -2639,6 +2644,9 @@ fn mcb_properties(app: &mut App, ctx: &egui::Context, actions: &mut Vec<Action>)
                     // be one more cell of the row.
                     if let Some(field) = &coarse {
                         pending_notes(ui, field);
+                    }
+                    if !identity.capabilities.coarse_gain {
+                        ui.label(format!("the {} has no coarse gain", identity.model));
                     }
                     changed |= ui
                         .checkbox(
@@ -2926,55 +2934,62 @@ fn mcb_properties(app: &mut App, ctx: &egui::Context, actions: &mut Vec<Action>)
                     return;
                 }
                 3 => {
-                    // The target is held in `hv_edit` until Apply.
-                    let mut bias = None;
-                    egui::Grid::new("hv").num_columns(2).show(ui, |ui| {
-                        let label = ui.label("Target (V)").id;
-                        let mirror = properties.high_voltage.target_volts;
-                        let field = pending_field(
-                            ui,
-                            label,
-                            &mut app.dialogs.hv_edit,
-                            number,
-                            mirror,
-                            0.0..=HighVoltageSettings::TARGET_MAX_VOLTS,
-                            HighVoltageSettings::check_target,
-                        );
-                        let applying = field.apply;
-                        bias = Some(field);
-                        if let Some(target) = applying {
-                            match app.detectors[detector].set_high_voltage(target) {
-                                Ok(()) => {
-                                    // So an edit later this frame cannot
-                                    // send the old target back.
-                                    properties.high_voltage.target_volts = target;
-                                    actions.push(Action::Status(format!(
-                                        "high voltage target set to {target:.0} V"
-                                    )))
-                                }
-                                Err(error) => actions.push(Action::Status(error.to_string())),
-                            }
-                        }
-                        ui.end_row();
-                        let label = ui.label("Enabled").id;
-                        changed |= bare_checkbox(ui, &mut properties.high_voltage.enabled, label)
-                            .changed();
-                        ui.end_row();
-                        ui.label("Measured");
-                        ui.label(format!("{:.0} V", status.high_voltage));
-                        ui.end_row();
-                    });
-                    if let Some(field) = &bias {
-                        pending_notes(ui, field);
+                    let has_bias = identity.capabilities.high_voltage;
+                    if !has_bias {
+                        ui.label(format!("the {} has no bias supply", identity.model));
                     }
-                    ui.label(
-                        egui::RichText::new(
-                            "the target is the last one applied from here; \
-                             the instrument's own setting is not read back",
-                        )
-                        .weak()
-                        .small(),
-                    );
+                    ui.add_enabled_ui(has_bias, |ui| {
+                        // The target is held in `hv_edit` until Apply.
+                        let mut bias = None;
+                        egui::Grid::new("hv").num_columns(2).show(ui, |ui| {
+                            let label = ui.label("Target (V)").id;
+                            let mirror = properties.high_voltage.target_volts;
+                            let field = pending_field(
+                                ui,
+                                label,
+                                &mut app.dialogs.hv_edit,
+                                number,
+                                mirror,
+                                0.0..=HighVoltageSettings::TARGET_MAX_VOLTS,
+                                HighVoltageSettings::check_target,
+                            );
+                            let applying = field.apply;
+                            bias = Some(field);
+                            if let Some(target) = applying {
+                                match app.detectors[detector].set_high_voltage(target) {
+                                    Ok(()) => {
+                                        // So an edit later this frame cannot
+                                        // send the old target back.
+                                        properties.high_voltage.target_volts = target;
+                                        actions.push(Action::Status(format!(
+                                            "high voltage target set to {target:.0} V"
+                                        )))
+                                    }
+                                    Err(error) => actions.push(Action::Status(error.to_string())),
+                                }
+                            }
+                            ui.end_row();
+                            let label = ui.label("Enabled").id;
+                            changed |=
+                                bare_checkbox(ui, &mut properties.high_voltage.enabled, label)
+                                    .changed();
+                            ui.end_row();
+                            ui.label("Measured");
+                            ui.label(format!("{:.0} V", status.high_voltage));
+                            ui.end_row();
+                        });
+                        if let Some(field) = &bias {
+                            pending_notes(ui, field);
+                        }
+                        ui.label(
+                            egui::RichText::new(
+                                "the target is the last one applied from here; \
+                                 the instrument's own setting is not read back",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    });
                 }
                 4 => {
                     changed |= ui

@@ -708,6 +708,109 @@ fn a_sample_quantity_that_is_not_positive_is_refused_at_the_field() {
     );
 }
 
+/// An idle instrument line that names itself `model`, as the bridge does: a
+/// 926 as `0926-001`, an input of a 927 as `927`.
+struct Answering(&'static str);
+
+impl mantaray_device::Transport for Answering {
+    fn exchange(&mut self, command: &str) -> Result<String, mantaray_device::DeviceError> {
+        Ok(match command {
+            "SHOW_CONFIGURATION" => format!("MODEL={} SERIAL=1 FIRMWARE=1 CHANNELS=8", self.0),
+            "SHOW_STATUS" => "RT=0.00 LT=0.00 DT=0.0% ICR=0 ACTIVE=0 TOTAL=0".into(),
+            "SHOW_DATA" => "DATA 8 0 0 0 0 0 0 0 0".into(),
+            "SHOW_PRESETS" => "PRESETS REAL=0.00 LIVE=0.00 PEAK=0 INTEG=0".into(),
+            _ => "OK".into(),
+        })
+    }
+
+    fn peer(&self) -> String {
+        "answering".into()
+    }
+}
+
+/// The app with one instrument that names itself `model`, its window open.
+fn harness_for(model: &'static str) -> Harness<'static, App> {
+    let remote = mantaray_device::RemoteMcb::connect(Box::new(Answering(model)), 1, model)
+        .expect("the line connects");
+    let mut app = App::headless();
+    app.detectors = vec![remote.into()];
+    app.apply_action(Action::OpenDetector(0));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_ui_state(|ui, app: &mut App| app.draw(ui), app);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+    harness.run();
+    harness
+}
+
+fn checkbox<'h>(harness: &'h Harness<'_, App>, label: &'h str) -> egui_kittest::Node<'h> {
+    harness.get_by_role_and_label(Role::CheckBox, label)
+}
+
+#[test]
+fn a_927_greys_its_bias_and_coarse_gain_in_place_and_says_why() {
+    let mut harness = harness_for("927");
+    open_properties(&mut harness, "High Voltage");
+    assert!(field(&harness, "Target (V)").accesskit_node().is_disabled());
+    assert!(checkbox(&harness, "Enabled").accesskit_node().is_disabled());
+    assert_eq!(shown(&harness, "Target (V)"), 0.0, "no bias is claimed");
+    assert!(
+        harness
+            .query_by_label("the 927 has no bias supply")
+            .is_some()
+    );
+
+    harness.get_by_label("Amplifier").click();
+    harness.run();
+    assert!(
+        field(&harness, "Coarse gain")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        !field(&harness, "Fine gain").accesskit_node().is_disabled(),
+        "only the coarse gain is greyed"
+    );
+    assert!(
+        harness
+            .query_by_label("the 927 has no coarse gain")
+            .is_some()
+    );
+
+    harness.get_by_label("About").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("bias false").is_some());
+}
+
+#[test]
+fn a_926_shows_its_bias_and_coarse_gain_as_before() {
+    let mut harness = harness_for("0926-001");
+    open_properties(&mut harness, "High Voltage");
+    assert!(!field(&harness, "Target (V)").accesskit_node().is_disabled());
+    assert!(!checkbox(&harness, "Enabled").accesskit_node().is_disabled());
+    assert_eq!(shown(&harness, "Target (V)"), 3000.0);
+    assert_eq!(
+        checkbox(&harness, "Enabled").accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    assert_eq!(harness.query_all_by_label_contains("has no").count(), 0);
+
+    harness.get_by_label("Amplifier").click();
+    harness.run();
+    assert!(
+        !field(&harness, "Coarse gain")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_eq!(harness.query_all_by_label_contains("has no").count(), 0);
+
+    harness.get_by_label("About").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("bias true").is_some());
+}
+
 /// The bench 926 ended a count at RT 9.98, LT 10.00. No panel shows a
 /// negative dead time for it.
 #[test]

@@ -21,6 +21,8 @@ pub struct Capabilities {
     pub sample_changer: bool,
     /// Programmable detector bias.
     pub high_voltage: bool,
+    /// A coarse gain the instrument can be told.
+    pub coarse_gain: bool,
     /// Gain/zero stabiliser.
     pub stabilizer: bool,
     /// Reports the input count rate, not just the stored rate.
@@ -40,6 +42,7 @@ impl Default for Capabilities {
             zdt: true,
             sample_changer: true,
             high_voltage: true,
+            coarse_gain: true,
             stabilizer: true,
             input_count_rate: true,
             optimize: true,
