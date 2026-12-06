@@ -919,7 +919,10 @@ fn a_start_not_yet_seen_counting_keeps_the_window_drawing() {
     let (mut app, rig, _) = rig_app();
     let ctx = egui::Context::default();
     let second = std::time::Duration::from_secs(1);
-    assert!(settled_repaint_delay(&mut app, &ctx) > second, "idle redraws");
+    assert!(
+        settled_repaint_delay(&mut app, &ctx) > second,
+        "idle redraws"
+    );
     rig.fault(Fault::StartLag { reads: 1000 });
     app.apply_action(Action::Start);
     assert_eq!(app.status, "acquisition started");
