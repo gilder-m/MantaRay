@@ -218,6 +218,13 @@ pub fn not_believed(reason: &str) -> String {
 /// out to whole channels and never fewer than two) must lie between them,
 /// and the background channels outside it. A narrower region put the ends on
 /// the peak: a pulser line 1.2 channels wide measured a negative net area.
+///
+/// Two cases this does not cover. The callers clip the region at channel 0
+/// and at the last channel rather than shift it, so a peak within
+/// `background_points` channels of either end still has itself in the
+/// background channels. And the region is centred where it is put (Mark Peak
+/// centres it on the marker), so a marker two or more channels off a narrow
+/// peak's centre puts the peak in the background channels at one end.
 fn peak_half_width(fwhm: f64, settings: &CalculationSettings) -> f64 {
     let background_points = settings.background_points.clamp(
         CalculationSettings::MIN_BACKGROUND_POINTS,

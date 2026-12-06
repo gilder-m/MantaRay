@@ -30,10 +30,17 @@ fn pulser_app() -> App {
 /// A wide line, FWHM 8 channels, on a flat background of 10 a channel, with
 /// the true net area of its counts.
 fn wide_app() -> (App, f64) {
+    gaussian_app(8.0)
+}
+
+/// A Gaussian line of the given FWHM centred on channel 500, on a flat
+/// background of 10 a channel, its shape calibration saying that FWHM, with
+/// the true net area of its counts.
+fn gaussian_app(fwhm: f64) -> (App, f64) {
     let mut spectrum = Spectrum::new(1024);
     spectrum.live_time = 100.0;
     spectrum.real_time = 100.0;
-    let sigma = 8.0 / 2.3548;
+    let sigma = fwhm / 2.3548;
     let mut area = 0.0;
     for (channel, count) in spectrum.channels[..1024].iter_mut().enumerate() {
         let offset = channel as f64 - 500.0;
@@ -41,9 +48,9 @@ fn wide_app() -> (App, f64) {
         area += peak as f64;
         *count = 10 + peak;
     }
-    spectrum.shape_calibration = Some(ShapeCalibration::new([8.0, 0.0, 0.0]));
+    spectrum.shape_calibration = Some(ShapeCalibration::new([fwhm, 0.0, 0.0]));
     let mut app = App::headless();
-    app.open_buffer("Wide".into(), spectrum, None);
+    app.open_buffer("Gaussian".into(), spectrum, None);
     (app, area)
 }
 
@@ -114,6 +121,29 @@ fn mark_peak_on_a_wide_peak_still_measures_its_area() {
     app.apply_action(Action::MarkPeak);
     app.apply_action(Action::PeakInfoAtMarker);
     assert_net_area(&app, area, 0.03);
+}
+
+// A peak 4 channels wide, with the marker on its centre, is where the old
+// rules went wrong without the peak sitting on a single channel: both drew a
+// half-width of 6 (1.5 FWHM), so the three background channels at each end
+// lay 4 to 6 channels from the centre, still on the peak's flanks, and the net
+// area came out about 8 % low. The tolerance here is tighter than that.
+
+#[test]
+fn mark_peak_on_a_four_channel_peak_measures_all_of_it() {
+    let (mut app, area) = gaussian_app(4.0);
+    app.apply_action(Action::Marker(500));
+    app.apply_action(Action::MarkPeak);
+    app.apply_action(Action::PeakInfoAtMarker);
+    assert_net_area(&app, area, 0.02);
+}
+
+#[test]
+fn peak_info_without_a_region_on_a_four_channel_peak_measures_all_of_it() {
+    let (mut app, area) = gaussian_app(4.0);
+    app.apply_action(Action::Marker(500));
+    app.apply_action(Action::PeakInfoAtMarker);
+    assert_net_area(&app, area, 0.02);
 }
 
 #[test]
