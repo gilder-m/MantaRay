@@ -4787,12 +4787,18 @@ impl App {
         // mirror changes, which is at the 0.5 s poll - ten frames a second
         // against that were four identical redraws for every real one, which
         // is heat and battery on a small machine for nothing.
+        //
+        // A START no reading has shown yet counts as counting: the instrument
+        // flag only flips on a poll, and polls only run on frames.
         let stepping = self.job.is_some()
             || self
                 .detectors
                 .iter()
                 .any(|detector| detector.optimizing() || detector.pole_zeroing());
-        let counting = self.detectors.iter().any(|detector| detector.is_active());
+        let counting = self
+            .detectors
+            .iter()
+            .any(|detector| detector.is_active() || detector.start_pending());
         if stepping {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else if counting {

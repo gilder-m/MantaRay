@@ -1442,6 +1442,10 @@ impl Mcb for RemoteMcb {
         self.status.active
     }
 
+    fn start_pending(&self) -> bool {
+        self.start_unseen.is_some()
+    }
+
     fn status(&self) -> McbStatus {
         self.status
     }

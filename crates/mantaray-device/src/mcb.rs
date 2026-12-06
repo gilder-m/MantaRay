@@ -735,6 +735,15 @@ pub trait Mcb: Send {
     /// For display and for [`crate::advance`]; never an input to the gate.
     fn is_active(&self) -> bool;
 
+    /// Whether an accepted START has yet to show in a reading. Until it does,
+    /// [`Self::is_active`] still says idle, and only further polls can see
+    /// the count begin, so whatever drives the polls must keep driving them.
+    /// The default says no, right for a backend whose flag is set by START
+    /// itself - the simulator's is.
+    fn start_pending(&self) -> bool {
+        false
+    }
+
     /// A status snapshot.
     fn status(&self) -> McbStatus;
 

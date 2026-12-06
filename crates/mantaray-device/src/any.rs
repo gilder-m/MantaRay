@@ -146,6 +146,10 @@ impl Mcb for AnyMcb {
         delegate!(self, mcb => mcb.is_active())
     }
 
+    fn start_pending(&self) -> bool {
+        delegate!(self, mcb => mcb.start_pending())
+    }
+
     fn status(&self) -> McbStatus {
         delegate!(self, mcb => mcb.status())
     }

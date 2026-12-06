@@ -881,3 +881,50 @@ fn a_reading_not_believed_stays_marked_on_its_window_until_a_good_one() {
         "a good reading came in and the window still says it is not updating"
     );
 }
+
+// ------------------------------------------------------------ redraw pace
+
+/// Draws frames until one asks for no immediate redraw (egui asks for a few
+/// of its own when the layout changes), and returns the delay that one asked
+/// for.
+fn settled_repaint_delay(app: &mut App, ctx: &egui::Context) -> std::time::Duration {
+    for _ in 0..20 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let delay = ctx
+            .run_ui(input, |ui| app.draw(ui))
+            .viewport_output
+            .values()
+            .map(|viewport| viewport.repaint_delay)
+            .min()
+            .expect("a viewport");
+        if !delay.is_zero() {
+            return delay;
+        }
+    }
+    panic!("the window never stops redrawing at once");
+}
+
+#[test]
+fn a_start_not_yet_seen_counting_keeps_the_window_drawing() {
+    // Frames run the polls that see the count begin, so a window left alone
+    // after Start must keep asking for them, though no reading has shown the
+    // instrument counting yet. On the 927 the screen froze here until the
+    // mouse moved.
+    let (mut app, rig, _) = rig_app();
+    let ctx = egui::Context::default();
+    let second = std::time::Duration::from_secs(1);
+    assert!(settled_repaint_delay(&mut app, &ctx) > second, "idle redraws");
+    rig.fault(Fault::StartLag { reads: 1000 });
+    app.apply_action(Action::Start);
+    assert_eq!(app.status, "acquisition started");
+    assert!(
+        settled_repaint_delay(&mut app, &ctx) < second,
+        "the window stopped asking for frames after Start: the screen stalls until the next input"
+    );
+}
