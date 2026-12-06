@@ -34,8 +34,8 @@ use mantaray_core::{AcquisitionMode, Spectrum};
 use crate::courier::{Courier, Fetched};
 use crate::error::DeviceError;
 use crate::mcb::{
-    Admitted, AmplifierSettings, HighVoltageSettings, Mcb, McbIdentity, McbProperties, McbStatus,
-    differs, plain_zero,
+    Admitted, AmplifierSettings, Capabilities, HighVoltageSettings, Mcb, McbIdentity,
+    McbProperties, McbStatus, differs, plain_zero,
 };
 use crate::presets::Presets;
 use crate::transport::Transport;
@@ -259,15 +259,22 @@ impl RemoteMcb {
                 ),
             });
         }
+        let model = field("MODEL").unwrap_or_else(|| "remote MCB".into());
+        // An input of a Model 927 has neither, and the bridge refuses both.
+        let model_927 = model == "927";
         let identity = McbIdentity {
             number,
             name: name.to_string(),
-            model: field("MODEL").unwrap_or_else(|| "remote MCB".into()),
+            model,
             serial: reported,
             firmware: field("FIRMWARE").unwrap_or_default(),
             description: format!("network instrument at {}", transport.peer()),
             channels,
-            capabilities: Default::default(),
+            capabilities: Capabilities {
+                high_voltage: !model_927,
+                coarse_gain: !model_927,
+                ..Capabilities::default()
+            },
         };
         // An instrument that keeps its calibration host-side can hand it over
         // here; ORTEC's do, through the bridge. Without it the spectrum is
@@ -298,6 +305,11 @@ impl RemoteMcb {
         properties.adc.upper_discriminator = u32::try_from(channels)
             .unwrap_or(u32::MAX)
             .saturating_sub(1);
+        // The default 3000 V, switched on, would be a bias that does not exist.
+        if !identity.capabilities.high_voltage {
+            properties.high_voltage.target_volts = 0.0;
+            properties.high_voltage.enabled = false;
+        }
         let mut remote = Self {
             line: Line::Direct(transport),
             identity,

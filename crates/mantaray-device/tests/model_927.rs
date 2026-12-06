@@ -9,7 +9,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mantaray_device::{DeviceError, Mcb, Presets, RemoteMcb, Transport};
+use mantaray_device::{
+    Capabilities, DeviceError, HighVoltageSettings, Mcb, Presets, RemoteMcb, Transport,
+};
 
 /// What `serve` answers for one 927 input, holding the state a count needs.
 struct Input927 {
@@ -197,4 +199,40 @@ fn bias_and_coarse_gain_are_refused_once_and_the_mirror_does_not_move() {
         remote.poll(0.5).expect("a poll after a refusal");
     }
     assert!(remote.reading_untrusted().is_none());
+}
+
+/// What the interface greys out comes from here: a 927 says it has no bias
+/// supply and no coarse gain, and its mirror claims no bias.
+#[test]
+fn a_927_says_it_has_no_bias_supply_and_no_coarse_gain() {
+    let (remote, _) = opened();
+    let capabilities = remote.identity().capabilities;
+    assert!(!capabilities.high_voltage);
+    assert!(!capabilities.coarse_gain);
+    let bias = remote.properties().high_voltage;
+    assert!(!bias.enabled);
+    assert_eq!(bias.target_volts, 0.0);
+}
+
+/// A 926 through the same bridge is untouched: every capability and the
+/// bias mirror as they always were.
+#[test]
+fn a_926_keeps_its_bias_supply_and_coarse_gain() {
+    let line = mantaray_device::MockTransport::scripted(&[
+        (
+            "SHOW_CONFIGURATION",
+            "MODEL=0926-001 SERIAL=08134079 FIRMWARE=0926-001 CHANNELS=8",
+        ),
+        ("SHOW_STATUS", "RT=0 LT=0 DT=0% ICR=0 ACTIVE=0 TOTAL=0"),
+        ("SHOW_DATA", "DATA 2 0 0"),
+        ("SHOW_PRESETS", "PRESETS REAL=0.00 LIVE=0.00 PEAK=0 INTEG=0"),
+    ]);
+    let remote = RemoteMcb::connect(Box::new(line), 1, "926").expect("a 926 connects");
+    assert_eq!(remote.identity().capabilities, Capabilities::default());
+    assert!(remote.identity().capabilities.high_voltage);
+    assert!(remote.identity().capabilities.coarse_gain);
+    assert_eq!(
+        remote.properties().high_voltage,
+        HighVoltageSettings::default()
+    );
 }
